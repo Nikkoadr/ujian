@@ -1,0 +1,144 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ujian-deployment
+  namespace: ujian
+  labels:
+    app: ujian
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ujian
+  template:
+    metadata:
+      labels:
+        app: ujian
+    spec:
+      containers:
+        - name: ujian
+          image: nikkoadr/ujian:latest
+          imagePullPolicy: Always
+
+          ports:
+            - containerPort: 8000
+
+          envFrom:
+            # Secret dibuat dari .env: pastikan DB_HOST/DB_* menunjuk database cluster,
+            # bukan 127.0.0.1, dan APP_KEY terisi.
+            - secretRef:
+                name: env-ujian
+          env:
+            # Paksa production walau .env masih APP_ENV=local / APP_DEBUG=true.
+            - name: APP_ENV
+              value: production
+            - name: APP_DEBUG
+              value: "false"
+            - name: APP_URL
+              value: https://ujian.smkmuhkandanghaur.sch.id
+
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "2000m"
+              memory: "2Gi"
+
+          startupProbe:
+            httpGet:
+              path: /up
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 20
+
+          readinessProbe:
+            httpGet:
+              path: /up
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          livenessProbe:
+            httpGet:
+              path: /up
+              port: 8000
+            periodSeconds: 30
+            timeoutSeconds: 10
+            # ~10 menit: request import Excel yang panjang jangan memicu restart.
+            failureThreshold: 20
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ujian-service
+  namespace: ujian
+spec:
+  selector:
+    app: ujian
+  ports:
+    - port: 80
+      targetPort: 8000
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ujian-ingress
+  namespace: ujian
+  annotations:
+    # Samakan dengan post_max_size PHP (120M); default 20m membuat upload >20MB gagal 413.
+    nginx.ingress.kubernetes.io/proxy-body-size: "120m"
+    # Import Excel bisa >60 detik; default 60s membuat ingress 504.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+
+spec:
+  ingressClassName: nginx
+
+  tls:
+    - hosts:
+        - ujian.smkmuhkandanghaur.sch.id
+      secretName: tls-ujian
+
+  rules:
+    - host: ujian.smkmuhkandanghaur.sch.id
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ujian-service
+                port:
+                  number: 80
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ujian-hpa
+  namespace: ujian
+
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ujian-deployment
+
+  minReplicas: 2
+  maxReplicas: 8
+
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75

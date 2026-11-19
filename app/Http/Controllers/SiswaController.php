@@ -180,11 +180,15 @@ class SiswaController extends Controller
             'file_excel' => 'required|mimes:xlsx,xls',
         ]);
 
+        // Import ribuan baris bisa memakan waktu lama.
+        set_time_limit(600);
+        ini_set('memory_limit', '1024M');
+
         try {
             Excel::import(new SiswaImport, $request->file('file_excel'));
 
             return redirect()->back()->with('success', 'Data siswa berhasil diimport!');
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             // Gunakan withErrors agar JavaScript tahu ini error milik file_excel
             return redirect()->back()->withErrors(['file_excel' => 'Gagal import: '.$e->getMessage()]);
         }

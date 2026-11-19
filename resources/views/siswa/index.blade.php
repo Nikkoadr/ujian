@@ -80,13 +80,19 @@
                         <i class="fas fa-download mr-1"></i> Download Format Excel
                     </a>
 
+                    @if($errors->has('file_excel'))
+                        <div class="alert alert-danger border-0 shadow-sm" role="alert">
+                            <i class="fas fa-exclamation-circle mr-1"></i> {{ $errors->first('file_excel') }}
+                        </div>
+                    @endif
+
                     <div class="form-group mt-4">
                         <label class="small font-weight-bold text-dark">Pilih File Excel</label>
                         <div class="custom-file">
-                            <input type="file" name="file_excel" class="custom-file-input" id="importFile" required>
+                            <input type="file" name="file_excel" class="custom-file-input @error('file_excel') is-invalid @enderror" id="importFile" required>
                             <label class="custom-file-label" for="importFile">Pilih file...</label>
                         </div>
-                        <small class="text-muted mt-2 d-block">Gunakan format .xlsx atau .xls</small>
+                        <small class="text-muted mt-2 d-block">Gunakan format .xlsx atau .xls. Kolom: nisn, nis, nama, jenis_kelamin (L/P), email, password, kelas.</small>
                     </div>
                 </div>
                 
@@ -318,22 +324,14 @@
         @endif
 
         @if($errors->any())
-            Toast.fire({ 
-                icon: 'error', 
-                title: 'Terjadi kesalahan, silakan periksa kembali.' 
-            });
-
-            // Cek apakah ada error spesifik milik Modal Import
             @if($errors->has('file_excel'))
                 $('#modalImportSiswa').modal('show');
-            
-            // Cek apakah ada error milik Modal Tambah (nama, email, nisn, nis, dll)
+                Toast.fire({ icon: 'error', title: @json($errors->first('file_excel')) });
             @elseif($errors->has('nama') || $errors->has('email') || $errors->has('nisn') || $errors->has('nis'))
                 $('#modalTambahSiswa').modal('show');
-            
-            // Jika tidak yakin, buka modal yang paling mungkin (opsional)
+                Toast.fire({ icon: 'error', title: 'Periksa inputan Anda' });
             @else
-                // Anda bisa biarkan kosong atau pilih salah satu
+                Toast.fire({ icon: 'error', title: 'Terjadi kesalahan, silakan periksa kembali.' });
             @endif
         @endif
     });
