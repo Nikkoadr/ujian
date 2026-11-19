@@ -15,6 +15,9 @@
             <button type="button" class="btn btn-sm btn-info shadow-sm mr-2" data-toggle="modal" data-target="#modalRekapPdf">
                 <i class="fas fa-file-pdf fa-sm text-white-50 mr-1"></i> Rekap Perkelas
             </button>
+            <button type="button" class="btn btn-sm btn-primary shadow-sm mr-2" data-toggle="modal" data-target="#modalArsipExcel">
+                <i class="fas fa-file-archive fa-sm text-white-50 mr-1"></i> Arsip Excel
+            </button>
             <button type="button" class="btn btn-sm btn-success shadow-sm" data-toggle="modal" data-target="#modalExportExcel">
                 <i class="fas fa-file-excel fa-sm text-white-50 mr-1"></i> Download Permapel
             </button>
@@ -53,6 +56,48 @@
                 </table>
             </div>
         </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modalArsipExcel" tabindex="-1" role="dialog" aria-labelledby="modalArsipExcelLabel" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <form action="{{ route('laporan.arsip') }}" method="GET" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title font-weight-bold" id="modalArsipExcelLabel">
+                    Arsip Nilai Excel
+                </h5>
+
+                <button type="button" class="close" data-dismiss="modal" aria-label="Tutup">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+
+            <div class="modal-body">
+                <p class="small text-muted">
+                    Satu file Excel berisi seluruh siswa (NISN, nama, kelas, nilai) untuk semua mapel
+                    pada periode terpilih. Setiap mapel dibuatkan sheet tersendiri.
+                </p>
+
+                <div class="form-group mb-0">
+                    <label class="small font-weight-bold">Periode Ujian</label>
+                    <select name="periode_ujian_id" id="arsipPeriode" class="form-control" required>
+                        @foreach($periodes as $p)
+                            <option value="{{ $p->id }}" {{ $p->is_active ? 'selected' : '' }}>{{ $p->nama_periode }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">
+                    Batal
+                </button>
+
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-download mr-1"></i> Download Arsip
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -406,6 +451,15 @@ $(document).ready(function () {
 
     // Isi awal mengikuti periode terpilih (default: yang aktif).
     loadExportMapel($('#exportPeriode').val());
+
+    // Modal arsip cukup memilih periode; ikutkan filter yang sedang aktif.
+    $('#modalArsipExcel').on('show.bs.modal', function () {
+        const periodeFilter = $('#filterPeriode').val();
+
+        if (periodeFilter) {
+            $('#arsipPeriode').val(periodeFilter);
+        }
+    });
 });
 </script>
 @endpush

@@ -81,6 +81,7 @@ Route::get('/laporan', [LaporanController::class, 'index'])->name('laporan.index
 Route::get('/laporan/mapel', [LaporanController::class, 'mapelByPeriode'])->name('laporan.mapel');
 Route::get('/laporan/kelas', [LaporanController::class, 'kelasByMapel'])->name('laporan.kelas');
 Route::get('/laporan/export', [LaporanController::class, 'exportExcel'])->name('laporan.export');
+Route::get('/laporan/arsip', [LaporanController::class, 'arsipExcel'])->name('laporan.arsip');
 Route::get('/laporan/rekap', [LaporanController::class, 'rekap'])->name('laporan.rekap');
 Route::get('/laporan/individu', [LaporanController::class, 'individu'])->name('laporan.individu');
 Route::get('/laporan/individu/cetak', [LaporanController::class, 'individuCetak'])->name('laporan.individu.cetak');

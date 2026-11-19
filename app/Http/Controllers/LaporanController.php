@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\ArsipNilaiExport;
 use App\Exports\LaporanUjianExport;
 use App\Models\Jadwal;
 use App\Models\Kelas;
@@ -9,6 +10,7 @@ use App\Models\Mapel;
 use App\Models\PeriodeUjian;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Maatwebsite\Excel\Facades\Excel;
@@ -119,6 +121,195 @@ class LaporanController extends Controller
             new LaporanUjianExport($results, $judul),
             $filename
         );
+    }
+
+    /**
+     * Arsip nilai satu periode: satu file Excel berisi semua mapel,
+     * masing-masing mapel menjadi sheet tersendiri.
+     */
+    public function arsipExcel(Request $request)
+    {
+        $request->validate([
+            'periode_ujian_id' => 'required|exists:periode_ujian,id',
+        ]);
+
+        $periode = PeriodeUjian::findOrFail($request->periode_ujian_id);
+        $sheets = $this->buildArsipSheets($periode);
+
+        if (empty($sheets)) {
+            return redirect()->route('laporan.index')->with(
+                'error',
+                "Tidak ada mapel yang diujikan pada periode {$periode->nama_periode}."
+            );
+        }
+
+        $namaPeriode = str_replace([' ', '/', '\\'], '_', $periode->nama_periode);
+        $filename = "Arsip_Nilai_{$namaPeriode}_".date('Y-m-d').'.xlsx';
+
+        return Excel::download(
+            new ArsipNilaiExport($sheets, $periode->nama_periode),
+            $filename
+        );
+    }
+
+    /**
+     * Susun data arsip: tiap mapel berisi seluruh siswa dari kelas yang
+     * relevan (tingkat + kompetensi keahlian). Nilai 0 untuk siswa yang
+     * tidak mengerjakan, agar semua siswa tetap tercatat.
+     *
+     * @return array<int, array{title: string, nama_mapel: string, rows: array<int, array<int, mixed>>}>
+     */
+    private function buildArsipSheets(PeriodeUjian $periode): array
+    {
+        $mapels = DB::table('mapel')
+            ->join('jadwal', 'jadwal.mapel_id', '=', 'mapel.id')
+            ->where('jadwal.periode_ujian_id', $periode->id)
+            ->select('mapel.id', 'mapel.nama_mapel', 'mapel.tingkat_id', 'mapel.kompetensi_keahlian_id')
+            ->distinct()
+            ->orderBy('mapel.nama_mapel')
+            ->get();
+
+        if ($mapels->isEmpty()) {
+            return [];
+        }
+
+        $mapelIds = $mapels->pluck('id')->all();
+
+        $jadwalPerMapel = DB::table('jadwal')
+            ->where('periode_ujian_id', $periode->id)
+            ->whereIn('mapel_id', $mapelIds)
+            ->orderBy('id')
+            ->get(['id', 'mapel_id'])
+            ->groupBy('mapel_id');
+
+        $siswas = DB::table('siswa')
+            ->join('users', 'users.id', '=', 'siswa.user_id')
+            ->join('kelas', 'kelas.id', '=', 'siswa.kelas_id')
+            ->select(
+                'users.id as user_id',
+                'users.nama as nama_siswa',
+                'siswa.nisn',
+                'kelas.nama_kelas',
+                'kelas.tingkat_id',
+                'kelas.kompetensi_keahlian_id'
+            )
+            ->orderBy('kelas.nama_kelas')
+            ->orderBy('users.nama')
+            ->get();
+
+        // Kelompokkan siswa agar tiap mapel cukup memakai daftar yang relevan.
+        $siswaPerTingkat = $siswas->groupBy('tingkat_id');
+        $siswaPerKompetensi = $siswas->groupBy(
+            fn ($siswa) => $siswa->tingkat_id.'_'.$siswa->kompetensi_keahlian_id
+        );
+
+        $userIds = $siswas->pluck('user_id')->unique()->values()->all();
+        $jadwalIds = $jadwalPerMapel->collapse()->pluck('id')->unique()->values()->all();
+
+        $totalSoalPerJadwal = $this->getTotalSoalPerJadwal($jadwalIds);
+        $agregatMap = $this->getProgresAgregat($userIds, $jadwalIds);
+
+        $ikut = [];
+        if (! empty($userIds) && ! empty($jadwalIds)) {
+            $partisipasi = DB::table('ujian_siswa')
+                ->whereIn('user_id', $userIds)
+                ->whereIn('jadwal_id', $jadwalIds)
+                ->select('user_id', 'jadwal_id')
+                ->get();
+
+            foreach ($partisipasi as $p) {
+                $ikut[$p->user_id.'_'.$p->jadwal_id] = true;
+            }
+        }
+
+        $sheets = [];
+        $judulSheet = $this->buatJudulSheetUnik($mapels);
+
+        foreach ($mapels as $mapel) {
+            $siswaRelevan = is_null($mapel->kompetensi_keahlian_id)
+                ? $siswaPerTingkat->get($mapel->tingkat_id, collect())
+                : $siswaPerKompetensi->get(
+                    $mapel->tingkat_id.'_'.$mapel->kompetensi_keahlian_id,
+                    collect()
+                );
+
+            $rows = $siswaRelevan->values()->map(function ($siswa, $index) use ($mapel, $jadwalPerMapel, $totalSoalPerJadwal, $agregatMap, $ikut) {
+                $nilai = 0;
+
+                foreach ($jadwalPerMapel->get($mapel->id, []) as $jadwal) {
+                    if (! isset($ikut[$siswa->user_id.'_'.$jadwal->id])) {
+                        continue;
+                    }
+
+                    $total = (int) ($totalSoalPerJadwal[$jadwal->id] ?? 0);
+                    $stat = $agregatMap[$siswa->user_id.'_'.$jadwal->id] ?? null;
+                    $benar = (int) ($stat->benar ?? 0);
+                    $nilai = $total > 0 ? round(($benar / $total) * 100, 2) : 0;
+
+                    break;
+                }
+
+                return [
+                    $index + 1,
+                    (string) $siswa->nisn,
+                    $siswa->nama_siswa,
+                    $siswa->nama_kelas,
+                    (float) $nilai,
+                ];
+            })->all();
+
+            $sheets[] = [
+                'title' => $judulSheet[$mapel->id],
+                'nama_mapel' => $mapel->nama_mapel,
+                'rows' => $rows,
+            ];
+        }
+
+        return $sheets;
+    }
+
+    /**
+     * Nama sheet Excel maksimal 31 karakter dan tidak boleh mengandung
+     * karakter terlarang. Pastikan juga tidak ada nama yang kembar.
+     *
+     * @param  Collection<int, object>  $mapels
+     * @return array<int, string>
+     */
+    private function buatJudulSheetUnik($mapels): array
+    {
+        $terpakai = [];
+        $judul = [];
+
+        foreach ($mapels as $mapel) {
+            $dasar = (string) preg_replace('/[\\\\\\/\\*\\?\\:\\[\\]]/', ' ', $mapel->nama_mapel);
+            $dasar = trim((string) preg_replace('/\\s+/', ' ', $dasar));
+            $dasar = $dasar !== '' ? $dasar : 'Mapel';
+
+            if (mb_strlen($dasar) > 31) {
+                // Pertahankan akhiran "KELAS n" agar mapel setingkat tetap
+                // mudah dibedakan setelah nama dipotong.
+                if (preg_match('/\\s+KELAS\\s+\\d+$/i', $dasar, $cocok)) {
+                    $akhiran = $cocok[0];
+                    $sisa = 31 - mb_strlen($akhiran);
+                    $dasar = rtrim(mb_substr($dasar, 0, $sisa)).$akhiran;
+                } else {
+                    $dasar = mb_substr($dasar, 0, 31);
+                }
+            }
+
+            $nama = $dasar;
+            $urut = 2;
+
+            while (in_array(mb_strtolower($nama), $terpakai, true)) {
+                $akhiran = ' ('.$urut++.')';
+                $nama = mb_substr($dasar, 0, 31 - mb_strlen($akhiran)).$akhiran;
+            }
+
+            $terpakai[] = mb_strtolower($nama);
+            $judul[$mapel->id] = $nama;
+        }
+
+        return $judul;
     }
 
     /**
