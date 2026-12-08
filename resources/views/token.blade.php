@@ -94,7 +94,7 @@
             <div class="mt-4 px-3">
                 <p class="text-muted small">
                     <i class="fas fa-sync fa-spin mr-1 text-primary"></i> 
-                    Token sinkron dengan database. Update otomatis setiap 5 menit via Cron Job.
+                    Satu token untuk semua mapel. Token berganti otomatis setiap 5 menit.
                 </p>
             </div>
         </div>
@@ -139,7 +139,7 @@
 
         setTimeout(() => {
             window.location.reload();
-        }, 10000);
+        }, 1500);
     }
 
     function updateTimer() {

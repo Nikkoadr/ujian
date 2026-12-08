@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\BankPertanyaan;
 use App\Models\Jadwal;
 use App\Models\ProgresSiswa;
+use App\Services\TokenService;
 use Carbon\Carbon;
 use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Http\Request;
@@ -46,7 +47,7 @@ class UjianController extends Controller
         // 2. Validasi Session & Token Realtime
         $sessionUser = (int) session('akses_ujian_'.$jadwal->id);
         $sessionToken = trim((string) session('akses_ujian_token_'.$jadwal->id));
-        $dbToken = trim((string) $jadwal->token);
+        $dbToken = trim((string) app(TokenService::class)->current());
 
         if ($sessionUser !== (int) $user->id || strtoupper($sessionToken) !== strtoupper($dbToken)) {
             return redirect()->route('home')->with('error', 'Token ujian telah diperbarui atau sesi habis. Silakan masukkan token terbaru.');

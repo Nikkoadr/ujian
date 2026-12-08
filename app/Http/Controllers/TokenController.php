@@ -3,12 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Jadwal;
+use App\Services\TokenService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 
 class TokenController extends Controller
 {
@@ -17,65 +17,67 @@ class TokenController extends Controller
         $this->middleware('auth')->except('refreshToken');
     }
 
-    public function index()
+    public function index(TokenService $tokenService)
     {
-        $mapel = Jadwal::first();
-        $token = $mapel ? $mapel->token : '------';
-
-        $secondsRemaining = 0;
-        $isStale = false;
-
-        if ($mapel) {
-            $lastUpdate = $mapel->updated_at->timestamp;
-            $nextUpdate = $lastUpdate + 300; // Interval 5 menit
-            $now = time();
-
-            // Gunakan max(0, ...) agar tidak mengirim angka negatif ke JS
-            $secondsRemaining = max(0, $nextUpdate - $now);
-
-            // Jika sisa waktu sudah 0, berarti sistem menunggu Cron Job bekerja
-            if ($secondsRemaining <= 0) {
-                $isStale = true;
-            }
+        if (! Gate::allows('admin') && ! Gate::allows('pengawas')) {
+            return abort(403, 'Akses Ditolak');
         }
+
+        // Satu token global untuk semua mapel; berputar otomatis bila sudah 5 menit.
+        $token = $tokenService->currentOrRotate();
+        $secondsRemaining = $tokenService->secondsRemaining();
+        $isStale = $secondsRemaining <= 0;
 
         // Pemisahan View berdasarkan Role
         if (Gate::allows('admin')) {
-            $jadwals = Jadwal::with('mapel')->get();
-
-            return view('token', compact('jadwals', 'token', 'secondsRemaining', 'isStale'));
+            return view('token', compact('token', 'secondsRemaining', 'isStale'));
         }
 
-        if (Gate::allows('pengawas')) {
-            return view('token_mobile', compact('token', 'secondsRemaining', 'isStale'));
-        }
-
-        return abort(403, 'Akses Ditolak');
+        return view('token_mobile', compact('token', 'secondsRemaining', 'isStale'));
     }
 
-    public function refreshToken(Request $request)
+    /**
+     * Rotasi token dari halaman web (admin/pengawas).
+     */
+    public function rotate(Request $request, TokenService $tokenService)
+    {
+        if (! Gate::allows('admin') && ! Gate::allows('pengawas')) {
+            return abort(403, 'Akses Ditolak');
+        }
+
+        $newToken = $tokenService->rotate();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'status' => 'success',
+                'new_token' => $newToken,
+                'expiry' => TokenService::ROTATION_SECONDS,
+            ]);
+        }
+
+        return back()->with('success', 'Token berhasil diperbarui.');
+    }
+
+    /**
+     * Rotasi token untuk cron/API eksternal.
+     */
+    public function refreshToken(Request $request, TokenService $tokenService)
     {
         // Keamanan API Key
         if ($request->header('X-Api-Key') !== 'aja_kepo_ya') {
             return response()->json(['message' => 'Unauthorized'], 401);
         }
 
-        $newToken = strtoupper(Str::random(6));
-
-        // Update semua record token dan paksa update timestamp
-        Jadwal::query()->update([
-            'token' => $newToken,
-            'updated_at' => now(),
-        ]);
+        $newToken = $tokenService->rotate();
 
         return response()->json([
             'status' => 'success',
             'new_token' => $newToken,
-            'expiry' => 300, // Detik
+            'expiry' => TokenService::ROTATION_SECONDS,
         ]);
     }
 
-    public function validasiToken(Request $request)
+    public function validasiToken(Request $request, TokenService $tokenService)
     {
         $request->validate([
             'ujian_id' => 'required|exists:jadwal,id',
@@ -144,19 +146,21 @@ class TokenController extends Controller
             }
         }
 
-        // Validasi kesesuaian token
-        if (strtoupper(trim($jadwal->token)) === strtoupper(trim($request->token))) {
+        // Token global berlaku untuk semua mapel.
+        $tokenAktif = $tokenService->current();
+
+        if (strtoupper(trim($tokenAktif)) === strtoupper(trim($request->token))) {
             // Set session akses dan string token aktif
             session([
                 'akses_ujian_'.$jadwal->id => (int) $user->id,
-                'akses_ujian_token_'.$jadwal->id => trim($jadwal->token),
+                'akses_ujian_token_'.$jadwal->id => $tokenAktif,
             ]);
             session()->save();
 
             return response()->json([
                 'success' => true,
                 'message' => 'Token Valid!',
-                'redirect' => route('ujian.mulai', ['jadwal' => $jadwal->id]), // Pastikan nama route sesuai web.php
+                'redirect' => route('ujian.mulai', ['jadwal' => $jadwal->id]),
             ]);
         }
 

@@ -17,5 +17,11 @@ class Setting extends Model
         'nama_kepala_sekolah',
         'nama_wakakurikulum',
         'ttd_kepala_sekolah',
+        'token',
+        'token_updated_at',
+    ];
+
+    protected $casts = [
+        'token_updated_at' => 'datetime',
     ];
 }

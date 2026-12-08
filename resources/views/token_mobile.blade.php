@@ -90,7 +90,7 @@
             <i class="fa-solid fa-circle-info text-indigo-500 mt-0.5"></i>
 
             <p class="text-[11px] text-indigo-900/70 leading-relaxed font-medium">
-                Token diperbarui secara otomatis tiap 5 menit. Jika waktu habis dan token belum berubah, harap tunggu sejenak.
+                Satu token untuk semua mapel. Token berganti otomatis tiap 5 menit.
             </p>
         </div>
     </div>
@@ -136,7 +136,7 @@
 
         setTimeout(() => {
             window.location.reload();
-        }, 10000);
+        }, 1500);
     }
 
     function update() {

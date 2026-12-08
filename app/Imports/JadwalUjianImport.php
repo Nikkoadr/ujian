@@ -5,38 +5,39 @@ namespace App\Imports;
 use App\Models\Jadwal;
 use App\Models\Mapel;
 use App\Models\PeriodeUjian;
+use App\Services\TokenService;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Model;
 use Maatwebsite\Excel\Concerns\ToModel;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
 use Maatwebsite\Excel\Concerns\WithValidation;
-use Carbon\Carbon;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 
 class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
 {
     /**
-     * @param array $row
-     * @return \Illuminate\Database\Eloquent\Model|null
+     * @return Model|null
      */
     public function model(array $row)
     {
         // Cari mapel dari kode
         $mapel = Mapel::where('kode_mapel', $row['kode_mapel'])->first();
 
-        if (!$mapel) {
+        if (! $mapel) {
             throw new \Exception("Mapel tidak ditemukan: {$row['kode_mapel']}");
         }
 
         // Cari periode dengan pencarian fleksibel
         $periode = $this->findPeriode($row['periode_ujian']);
 
-        if (!$periode) {
+        if (! $periode) {
             // Tampilkan daftar periode yang tersedia untuk debugging
             $available = PeriodeUjian::where('is_active', true)
                 ->pluck('nama_periode')
                 ->implode(', ');
 
             throw new \Exception(
-                "Periode ujian aktif tidak ditemukan: '{$row['periode_ujian']}'. " .
+                "Periode ujian aktif tidak ditemukan: '{$row['periode_ujian']}'. ".
                     "Periode tersedia: {$available}"
             );
         }
@@ -51,7 +52,7 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
         // Konversi durasi
         $durasi = $this->parseDurationExcel($row['durasi']);
 
-        $token = $this->generateToken();
+        $token = $this->sharedToken();
 
         return new Jadwal([
             'mapel_id' => $mapel->id,
@@ -105,21 +106,27 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
             ->where('is_active', true)
             ->first();
 
-        if ($periode) return $periode;
+        if ($periode) {
+            return $periode;
+        }
 
         // 2. Pencarian case insensitive
         $periode = PeriodeUjian::whereRaw('LOWER(nama_periode) = ?', [strtolower($namaPeriode)])
             ->where('is_active', true)
             ->first();
 
-        if ($periode) return $periode;
+        if ($periode) {
+            return $periode;
+        }
 
         // 3. Pencarian LIKE (mengandung kata kunci)
         $periode = PeriodeUjian::where('nama_periode', 'LIKE', "%{$namaPeriode}%")
             ->where('is_active', true)
             ->first();
 
-        if ($periode) return $periode;
+        if ($periode) {
+            return $periode;
+        }
 
         // 4. Pencarian dengan menghilangkan spasi berlebih
         $cleanName = preg_replace('/\s+/', ' ', trim($namaPeriode));
@@ -127,7 +134,9 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
             ->where('is_active', true)
             ->first();
 
-        if ($periode) return $periode;
+        if ($periode) {
+            return $periode;
+        }
 
         // 5. Pencarian dengan prefix (ambil 3 kata pertama)
         $words = explode(' ', $namaPeriode);
@@ -136,7 +145,9 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
             ->where('is_active', true)
             ->first();
 
-        if ($periode) return $periode;
+        if ($periode) {
+            return $periode;
+        }
 
         return null;
     }
@@ -146,7 +157,9 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
      */
     private function parseDate($value)
     {
-        if (!$value) return null;
+        if (! $value) {
+            return null;
+        }
 
         try {
             // Cek apakah nilai adalah angka (Excel serial number)
@@ -187,7 +200,9 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
      */
     private function parseTimeExcel($value)
     {
-        if (!$value) return null;
+        if (! $value) {
+            return null;
+        }
 
         try {
             // ===== FIX UNTUK EXCEL TIME DESIMAL =====
@@ -213,12 +228,12 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
 
             // Format HH:MM (tanpa detik)
             if (preg_match('/^\d{1,2}:\d{2}$/', $value)) {
-                return $value . ':00';
+                return $value.':00';
             }
 
             // Format H:MM (tanpa leading zero)
             if (preg_match('/^\d{1}:\d{2}$/', $value)) {
-                return '0' . $value . ':00';
+                return '0'.$value.':00';
             }
 
             // Format dengan AM/PM (e.g., 01:15 PM)
@@ -238,7 +253,9 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
      */
     private function parseDurationExcel($value)
     {
-        if (!$value) return '00:00:00';
+        if (! $value) {
+            return '00:00:00';
+        }
 
         try {
             // ===== FIX UNTUK EXCEL TIME DESIMAL =====
@@ -263,13 +280,14 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
 
             // Format HH:MM (tanpa detik)
             if (preg_match('/^\d{1,2}:\d{2}$/', $value)) {
-                return $value . ':00';
+                return $value.':00';
             }
 
             // Format menit (misal: 90 = 90 menit)
             if (is_numeric($value)) {
                 $hours = floor($value / 60);
                 $minutes = $value % 60;
+
                 return sprintf('%02d:%02d:00', $hours, $minutes);
             }
 
@@ -277,6 +295,7 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
             if (preg_match('/(\d+)\s*jam\s*(\d*)\s*menit?/i', $value, $matches)) {
                 $hours = (int) $matches[1];
                 $minutes = isset($matches[2]) ? (int) $matches[2] : 0;
+
                 return sprintf('%02d:%02d:00', $hours, $minutes);
             }
 
@@ -288,14 +307,10 @@ class JadwalUjianImport implements ToModel, WithHeadingRow, WithValidation
     }
 
     /**
-     * Generate token unik
+     * Semua mapel memakai satu token global.
      */
-    private function generateToken()
+    private function sharedToken(): string
     {
-        do {
-            $token = strtoupper(substr(str_shuffle('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'), 0, 6));
-        } while (Jadwal::where('token', $token)->exists());
-
-        return $token;
+        return app(TokenService::class)->current();
     }
 }

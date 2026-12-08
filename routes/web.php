@@ -74,7 +74,7 @@ Route::put('bank-pertanyaan/{bank_pertanyaan}', [BankPertanyaanController::class
 Route::delete('bank-pertanyaan/{bank_pertanyaan}', [BankPertanyaanController::class, 'destroy'])->name('bank-pertanyaan.destroy');
 
 Route::get('/token', [TokenController::class, 'index'])->name('token.index');
-Route::post('/token/refresh', [TokenController::class, 'refreshToken'])->name('token.refresh');
+Route::post('/token/refresh', [TokenController::class, 'rotate'])->name('token.refresh');
 Route::post('/ujian/validasi', [TokenController::class, 'validasiToken'])->name('ujian.validasi');
 
 Route::get('/laporan', [LaporanController::class, 'index'])->name('laporan.index');

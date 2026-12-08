@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: refresh-token-secret
+  namespace: ujian
+type: Opaque
+stringData:
+  api-key: aja_kepo_ya
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: refresh-token-ujian
+  namespace: ujian
+spec:
+  schedule: "*/5 * * * *"
+  timeZone: "Asia/Jakarta"
+
+  suspend: false
+
+  concurrencyPolicy: Forbid
+
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+
+      template:
+        spec:
+          restartPolicy: Never
+
+          containers:
+            - name: refresh-token
+
+              image: curlimages/curl:latest
+
+              imagePullPolicy: IfNotPresent
+
+              command:
+                - sh
+                - -c
+                - |
+                  echo "[$(date)] Refresh token..."
+
+                  curl -f -sS -X POST \
+                    http://ujian-service/api/refresh-token \
+                    -H "X-Api-Key: ${API_KEY}"
+
+                  echo ""
+                  echo "[$(date)] Success"
+
+              env:
+                - name: API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: refresh-token-secret
+                      key: api-key
+
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  cpu: 50m
+                  memory: 64Mi

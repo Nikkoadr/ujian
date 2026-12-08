@@ -142,3 +142,133 @@ spec:
         target:
           type: Utilization
           averageUtilization: 75
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ujian-deployment
+  namespace: ujian
+  labels:
+    app: ujian
+spec:
+  replicas: 8
+  selector:
+    matchLabels:
+      app: ujian
+  template:
+    metadata:
+      labels:
+        app: ujian
+    spec:
+      containers:
+        - name: ujian
+          image: nikkoadr/ujian:latest
+          imagePullPolicy: Always
+
+          ports:
+            - containerPort: 8000
+
+          envFrom:
+            - secretRef:
+                name: env-ujian
+
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+
+          startupProbe:
+            httpGet:
+              path: /up
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 20
+
+          readinessProbe:
+            httpGet:
+              path: /up
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          livenessProbe:
+            httpGet:
+              path: /up
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ujian-service
+  namespace: ujian
+spec:
+  selector:
+    app: ujian
+  ports:
+    - port: 80
+      targetPort: 8000
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ujian-ingress
+  namespace: ujian
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+
+spec:
+  ingressClassName: nginx
+
+  tls:
+    - hosts:
+        - ujian.smkmuhkandanghaur.sch.id
+      secretName: tls-ujian
+
+  rules:
+    - host: ujian.smkmuhkandanghaur.sch.id
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ujian-service
+                port:
+                  number: 80
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ujian-hpa
+  namespace: ujian
+
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ujian-deployment
+
+  minReplicas: 8
+  maxReplicas: 10
+
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75
